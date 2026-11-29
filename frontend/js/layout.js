@@ -110,7 +110,9 @@ function renderSidebar() {
   const navItemsHtml = MENU_ITEMS.map((item) => {
     const isActive =
       currentFile === item.file ||
-      ((currentFile === 'edit-project.html' || currentFile === 'version-history.html') &&
+      ((currentFile === 'edit-project.html' ||
+        currentFile === 'version-history.html' ||
+        currentFile === 'preview.html') &&
         item.file === 'projects.html');
     if (isActive) {
       return `
@@ -197,14 +199,17 @@ function renderHeader(user) {
     welcomeNameEl.textContent = user.full_name;
     }
 
-  const currentFile = window.location.pathname.split('/').pop() || 'index.html';
+const currentFile = window.location.pathname.split('/').pop() || 'index.html';
+  const extraPageMeta = {
+    'preview.html': { title: 'Xem trước Landing Page AI', breadcrumb: 'Xem trước Landing Page' },
+    'edit-project.html': { title: 'Chỉnh sửa Landing Page', breadcrumb: 'Chỉnh sửa Landing Page' },
+    'version-history.html': { title: 'Lịch sử phiên bản', breadcrumb: 'Lịch sử phiên bản' },
+    'deploy.html': { title: 'Xuất bản lên GitHub Pages', breadcrumb: 'Xuất bản Landing Page' },
+  };
   const activeMenu =
     MENU_ITEMS.find((m) => m.file === currentFile) ||
-    (currentFile === 'edit-project.html'
-      ? { title: 'Chỉnh sửa Landing Page', breadcrumb: 'Chỉnh sửa Landing Page' }
-      : currentFile === 'version-history.html'
-        ? { title: 'Lịch sử phiên bản', breadcrumb: 'Lịch sử phiên bản' }
-        : MENU_ITEMS[0]);
+    extraPageMeta[currentFile] ||
+    MENU_ITEMS[0];
 
   const displayName = user?.full_name || 'Thành Viên Nhóm 6';
   const displayEmail = user?.email || 'team6@landingai.vn';

@@ -16,6 +16,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.database import SessionLocal
 from models import STATUS_FAILED, STATUS_PENDING, STATUS_SUCCESS, Generation, Project
 from scripts.init_db import init_database
+from services.gemini_service import GeminiTimeoutError
 from services.generation_service import (
     ProjectNotFoundError,
     create_pending_generation,
@@ -31,15 +32,58 @@ def check(name: str, condition: bool, detail: str) -> None:
     print(f"PASS {name}: {detail}")
 
 
+def _ensure_test_dependencies(db) -> tuple[int, int]:
+    """Đảm bảo có sẵn user_id và template_id hợp lệ trong DB để tạo Project test."""
+    user_row = db.execute(text("SELECT id FROM users ORDER BY id LIMIT 1")).first()
+    if user_row:
+        user_id = int(user_row[0])
+    else:
+        res = db.execute(
+            text(
+                "INSERT INTO users (email, password_hash, full_name) "
+                "VALUES ('test_gen_module3@example.com', 'hash_placeholder', 'Test Module 3')"
+            )
+        )
+        db.commit()
+        user_id = int(res.lastrowid)
+
+    tpl_row = db.execute(text("SELECT id FROM templates ORDER BY id LIMIT 1")).first()
+    if tpl_row:
+        template_id = int(tpl_row[0])
+    else:
+        res = db.execute(
+            text(
+                "INSERT INTO templates (name, category, file_path) "
+                "VALUES ('Test Sales Template', 'sales', 'sales.html')"
+            )
+        )
+        db.commit()
+        template_id = int(res.lastrowid)
+
+    return user_id, template_id
+
+
+def _create_sample_project(db, user_id: int, template_id: int) -> Project:
+    project = Project(
+        user_id=user_id,
+        template_id=template_id,
+        campaign_name="Chiến dịch Test Module 3",
+        product_name="Sản phẩm Test Module 3",
+        raw_json_data=None,
+    )
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
 def main() -> None:
     init_database()
     db = SessionLocal()
     project_id = None
     try:
-        project = Project(raw_json_data=None)
-        db.add(project)
-        db.commit()
-        db.refresh(project)
+        user_id, template_id = _ensure_test_dependencies(db)
+        project = _create_sample_project(db, user_id, template_id)
         project_id = project.id
 
         check(
@@ -68,9 +112,11 @@ def main() -> None:
         )
 
         success_payload = {
-            "title": "Cà phê Sài Gòn",
-            "sections": ["hero", "menu"],
-            "published": False,
+            "headline": "Cà phê Sài Gòn",
+            "subheadline": "Đậm vị rang xay nguyên chất",
+            "features": ["100% Robusta", "Rang mộc"],
+            "cta_text": "Đặt ngay",
+            "primary_color": "#2563EB",
         }
         succeeded = mark_generation_success(db, pending.id, success_payload)
         db.refresh(project)
@@ -87,24 +133,31 @@ def main() -> None:
         failed = execute_generation(
             db,
             project.id,
-            "Prompt bị lỗi",
-            lambda: (_ for _ in ()).throw(RuntimeError("Gemini timeout")),
+            "Prompt bị lỗi timeout",
+            lambda: (_ for _ in ()).throw(GeminiTimeoutError("Request timed out after 60s")),
         )
         db.refresh(project)
         check(
             "Test 4",
             failed.status == STATUS_FAILED
-            and failed.error_message == "Gemini timeout"
+            and failed.error_message == GeminiTimeoutError.user_message
             and failed.response_json is None
             and project.raw_json_data == previous_json,
-            "status=failed, error_message được lưu, raw_json_data cũ không bị ghi đè",
+            "status=failed, lưu thông báo lỗi thân thiện, raw_json_data cũ không bị ghi đè",
         )
 
+        new_payload = {
+            "headline": "Cà phê mới",
+            "subheadline": "Phiên bản cập nhật",
+            "features": ["Giao nhanh 2h"],
+            "cta_text": "Mua ngay",
+            "primary_color": "#10B981",
+        }
         second = execute_generation(
             db,
             project.id,
             "Viết lại phần hero",
-            lambda: {"title": "Cà phê mới", "sections": ["hero"]},
+            lambda: new_payload,
         )
         history = db.scalars(
             select(Generation)
@@ -118,7 +171,7 @@ def main() -> None:
             and [item.status for item in history] == [STATUS_SUCCESS, STATUS_FAILED, STATUS_SUCCESS]
             and history[0].response_json == success_payload
             and second.status == STATUS_SUCCESS
-            and project.raw_json_data == {"title": "Cà phê mới", "sections": ["hero"]},
+            and project.raw_json_data == new_payload,
             "3 lần sinh vẫn còn trong lịch sử; raw_json_data là kết quả thành công mới nhất",
         )
 
@@ -169,26 +222,26 @@ def main() -> None:
         except ProjectNotFoundError:
             print("PASS Extra: service từ chối project không tồn tại trước khi ghi generation")
 
+        temp_proj_1 = _create_sample_project(db, user_id, template_id)
         plain_text = execute_generation(
             db,
-            _temporary_project(db),
+            temp_proj_1.id,
             "không phải json",
             lambda: "chỉ là một chuỗi mô tả",
         )
-        plain_project_id = plain_text.project_id
-        plain_project = db.get(Project, plain_project_id)
+        plain_project = db.get(Project, temp_proj_1.id)
         check(
             "Test JSON",
             plain_text.status == STATUS_FAILED
             and plain_project.raw_json_data is None,
             "chuỗi thường không được ghi vào response_json hay raw_json_data",
         )
-        db.execute(text("DELETE FROM projects WHERE id = :id"), {"id": plain_project_id})
+        db.execute(text("DELETE FROM projects WHERE id = :id"), {"id": temp_proj_1.id})
         db.commit()
 
-        direct_failed = create_pending_generation(db, _temporary_project(db), "fail thủ công")
-        owned_project_id = direct_failed.project_id
-        owned_project = db.get(Project, owned_project_id)
+        temp_proj_2 = _create_sample_project(db, user_id, template_id)
+        direct_failed = create_pending_generation(db, temp_proj_2.id, "fail thủ công")
+        owned_project = db.get(Project, temp_proj_2.id)
         owned_project.raw_json_data = {"keep": True}
         db.commit()
         mark_generation_failed(db, direct_failed.id, "lỗi chủ động")
@@ -201,7 +254,7 @@ def main() -> None:
             and owned_project.raw_json_data == {"keep": True},
             "mark_generation_failed không ghi đè raw_json_data",
         )
-        db.execute(text("DELETE FROM projects WHERE id = :id"), {"id": owned_project_id})
+        db.execute(text("DELETE FROM projects WHERE id = :id"), {"id": temp_proj_2.id})
         db.commit()
     finally:
         if project_id is not None:
@@ -209,14 +262,6 @@ def main() -> None:
             db.execute(text("DELETE FROM projects WHERE id = :id"), {"id": project_id})
             db.commit()
         db.close()
-
-
-def _temporary_project(db) -> int:
-    project = Project(raw_json_data=None)
-    db.add(project)
-    db.commit()
-    db.refresh(project)
-    return project.id
 
 
 if __name__ == "__main__":

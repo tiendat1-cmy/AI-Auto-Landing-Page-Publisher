@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import get_current_user, get_owned_project
 from models import STATUS_SUCCESS
-from schemas.project import ProjectCreate, ProjectUpdate
+from schemas.project import ProjectCreate, ProjectUpdate 
+
+from services.html_page_service import HtmlPageError, generate_index_html
 from services import github_service, template_service
 from services.generation_service import ProjectNotFoundError, generate_content_for_project
 from services.github_service import (
@@ -321,7 +323,7 @@ def generate_project_content(
     project: dict = Depends(get_owned_project),
     db: Session = Depends(get_db),
 ):
-    """Sinh nội dung landing page bằng Gemini API và lưu kết quả JSON vào Database."""
+    """Sinh nội dung landing page bằng Gemini API, lưu DB và sinh file index.html."""
     try:
         generation = generate_content_for_project(db=db, project_id=project["id"])
     except ProjectNotFoundError:
@@ -357,7 +359,27 @@ def generate_project_content(
 
     refreshed_row = _fetch_project(db, project["id"])
     project_dict = _serialize_project(refreshed_row)
-    rendered_html = template_service.render_landing_page(project_dict)
+
+    template_row = db.execute(
+        text("SELECT file_path FROM templates WHERE id = :id"),
+        {"id": project_dict.get("template_id")},
+    ).first()
+    template_file = template_row[0] if template_row and template_row[0] else None
+
+    try:
+        page_result = generate_index_html(
+            generation.response_json,
+            template_name=template_file,
+            project=project_dict,
+        )
+        rendered_html = page_result["html"]
+    except HtmlPageError as exc:
+        logger.warning(
+            "Fallback render_landing_page cho project %s do lỗi html_page_service: %s",
+            project["id"],
+            exc,
+        )
+        rendered_html = template_service.render_landing_page(project_dict)
 
     return {
         "success": True,

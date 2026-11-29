@@ -1,8 +1,8 @@
 /**
  * Trang Preview index.html được AI sinh ra
  * - Hiển thị HTML thực tế trong iframe (srcdoc)
- * - Nút Generate Again gọi POST /projects/{id}/generate và cập nhật iframe
- * - Nút Deploy kết nối POST /projects/{id}/deploy và chuyển sang deployments.html
+ * - Nút Sinh lại nội dung gọi POST /projects/{id}/generate và cập nhật iframe
+ * - Nút Chuyển sang Deploy điều hướng sang deploy.html?id={id}
  */
 (function () {
   'use strict';
@@ -58,15 +58,14 @@
     $('btn-empty-generate')?.addEventListener('click', () => handleGenerateAgain());
     $('btn-deploy')?.addEventListener('click', handleDeploy);
     $('btn-retry-load')?.addEventListener('click', () => loadInitialPreview(false));
+    $('btn-download-html')?.addEventListener('click', handleDownloadHtml);
+    $('btn-open-new-tab')?.addEventListener('click', handleOpenNewTab);
 
     document.querySelectorAll('.viewport-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchViewport(btn.dataset.viewport));
     });
   }
 
-  /**
-   * Tải thông tin dự án và hiển thị HTML đã sinh trong iframe.
-   */
   async function loadInitialPreview(autoGenerate = false) {
     if (!state.projectId) return;
 
@@ -101,7 +100,6 @@
         return;
       }
 
-      // Render HTML thực tế từ dữ liệu project + raw_json_data đã sinh
       const previewRes = await apiRequest(`/projects/${state.projectId}/preview`, {
         method: 'POST',
         body: JSON.stringify({}),
@@ -126,10 +124,6 @@
     }
   }
 
-  /**
-   * Nút Generate Again: gọi lại API POST /projects/{id}/generate đã có
-   * và cập nhật nội dung mới lên iframe.
-   */
   async function handleGenerateAgain(isInitialAuto = false) {
     if (!state.projectId || state.isGenerating || state.isDeploying) return;
 
@@ -137,7 +131,7 @@
     hideError();
     showEmptyState(false);
     setGenerateLoadingState(true);
-    setStatusBadge('loading', 'AI đang sinh lại...');
+    setStatusBadge('loading', 'AI đang sinh nội dung...');
     setLoadingOverlay(
       true,
       isInitialAuto ? 'AI đang khởi tạo trang index.html...' : 'AI đang sinh lại nội dung mới...',
@@ -151,8 +145,6 @@
 
       let html = extractHtmlFromResponse(genRes);
 
-      // Fallback: nếu backend chỉ trả về JSON Gemini mà chưa kèm rendered_html,
-      // gọi tiếp endpoint /projects/{id}/preview đã có để render HTML thực tế từ dữ liệu mới.
       if (!html) {
         const previewRes = await apiRequest(`/projects/${state.projectId}/preview`, {
           method: 'POST',
@@ -171,7 +163,7 @@
         window.showToast?.(
           'Đã sinh lại nội dung landing page thành công!',
           'success',
-          'Generate Again'
+          'Sinh lại nội dung'
         );
       }
     } catch (error) {
@@ -191,10 +183,6 @@
     }
   }
 
-  /**
-   * Nút Deploy: chuyển sang trang deploy.html để chạy đúng luồng
-   * POST /projects/{id}/deploy kèm tiến trình và xử lý lỗi thật.
-   */
   function handleDeploy() {
     if (!state.projectId || state.isGenerating || state.isDeploying) return;
 
@@ -210,6 +198,27 @@
     state.isDeploying = true;
     setDeployLoadingState(true);
     window.location.href = `deploy.html?id=${encodeURIComponent(state.projectId)}`;
+  }
+
+  function handleDownloadHtml() {
+    if (!state.currentHtml) return;
+    const blob = new Blob([state.currentHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'index.html';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function handleOpenNewTab() {
+    if (!state.currentHtml) return;
+    const blob = new Blob([state.currentHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
   }
 
   // ── Render & UI Helpers ───────────────────────────────────────────
@@ -232,9 +241,12 @@
     state.currentHtml = html;
     showEmptyState(false);
 
-    // Gán trực tiếp HTML vào srcdoc để trình duyệt render đầy đủ trang web
     iframe.srcdoc = html;
     iframe.classList.remove('hidden');
+
+    if ($('btn-download-html')) $('btn-download-html').disabled = false;
+    if ($('btn-open-new-tab')) $('btn-open-new-tab').disabled = false;
+    if ($('btn-deploy') && !state.isGenerating) $('btn-deploy').disabled = false;
 
     const updatedEl = $('preview-last-updated');
     if (updatedEl) {
@@ -272,7 +284,8 @@
     };
 
     shell.style.width = widths[viewport] || '100%';
-    shell.style.maxWidth = '100%';
+    shell.style.minWidth = viewport === 'desktop' ? '0' : widths[viewport];
+    shell.style.maxWidth = viewport === 'desktop' ? '100%' : widths[viewport];
     if (label) {
       label.textContent = viewport === 'desktop' ? '100%' : widths[viewport];
     }
@@ -293,10 +306,10 @@
     const deployBtn = $('btn-deploy');
 
     if (btn) btn.disabled = loading;
-    if (deployBtn) deployBtn.disabled = loading;
+    if (deployBtn) deployBtn.disabled = loading || !state.currentHtml;
     icon?.classList.toggle('hidden', loading);
     spinner?.classList.toggle('hidden', !loading);
-    if (text) text.textContent = loading ? 'Đang sinh lại...' : 'Generate Again';
+    if (text) text.textContent = loading ? 'Đang sinh lại...' : 'Sinh lại nội dung';
   }
 
   function setDeployLoadingState(loading) {
@@ -310,7 +323,7 @@
     if (genBtn) genBtn.disabled = loading;
     icon?.classList.toggle('hidden', loading);
     spinner?.classList.toggle('hidden', !loading);
-    if (text) text.textContent = loading ? 'Đang chuyển...' : 'Deploy';
+    if (text) text.textContent = loading ? 'Đang chuyển...' : 'Chuyển sang Deploy';
   }
 
   function setButtonsDisabled(disabled) {
@@ -335,6 +348,8 @@
     empty.classList.toggle('hidden', !visible);
     if (visible && iframe) {
       iframe.classList.add('hidden');
+      if ($('btn-download-html')) $('btn-download-html').disabled = true;
+      if ($('btn-open-new-tab')) $('btn-open-new-tab').disabled = true;
     }
   }
 

@@ -13,3 +13,20 @@ Hệ thống AI tự động tạo nội dung bán hàng chuẩn chuyển đổi
 - **Tài khoản Demo mẫu**:
   - `tiendat.admin@example.com` / `Admin123@`
   - `member1@example.com` / `Password123!`
+## Phân hệ Kiến trúc Hệ thống, Xác thực & Quản lý Dự án (Nguyễn Tiến Đạt - B25DTCN304)
+
+### 1. Hướng dẫn cài đặt & chạy cục bộ (Local Setup)
+
+#### Yêu cầu môi trường
+- Python 3.11+
+- MySQL 8.0 (XAMPP hoặc MySQL Server độc lập)
+- Cloudflare Tunnel (`cloudflared`) nếu kết nối với Frontend trên Vercel
+
+#### Các bước khởi chạy Backend
+1. **Khởi động MySQL** (mở XAMPP Control Panel $\rightarrow$ Start **MySQL** trên cổng `3306`) và tạo database `ai_landing_page_db`.
+2. **Kích hoạt môi trường ảo và cài đặt thư viện:**
+   ```bash
+   python -m venv venv
+   # Windows PowerShell:
+   .\venv\Scripts\Activate.ps1
+   pip install -r backend/requirements.txt

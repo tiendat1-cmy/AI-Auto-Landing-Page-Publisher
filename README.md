@@ -30,3 +30,43 @@ Hệ thống AI tự động tạo nội dung bán hàng chuẩn chuyển đổi
    # Windows PowerShell:
    .\venv\Scripts\Activate.ps1
    pip install -r backend/requirements.txt
+
+
+
+   
+## Phân hệ Quản lý Mẫu Giao diện (Templates), Render HTML & Tự động hóa SEO (Phạm Quốc Anh - B25DTCN222)
+
+### 1. Chức năng chính & Cấu trúc mã nguồn phụ trách
+- **Quản lý kho mẫu giao diện (Template Registry):** Thiết kế bảng `templates` trong MySQL (`backend/models/template.py`, `backend/schemas/template.py`) lưu trữ tên, mô tả, ảnh thumbnail, đường dẫn file HTML và danh sách biến động `placeholders` (JSON) làm cầu nối giữa dữ liệu AI sinh ra và giao diện vật lý.
+- **Khởi tạo dữ liệu mẫu (Database Seeding):** Nạp sẵn 3 mẫu Landing Page mặc định (*Modern Tech*, *Elegant Beauty*, *High-Conversion Sales*) qua script `backend/scripts/seed_templates.py` theo cơ chế chống trùng lặp (idempotent).
+- **API Quản lý & Xem trước Template (`backend/routers/templates.py`):**
+  - `GET /templates`: Lấy danh sách toàn bộ mẫu giao diện khả dụng.
+  - `GET /templates/{id}`: Lấy thông tin chi tiết và danh sách `placeholders` của mẫu.
+  - `GET /templates/{id}/preview`: Render trực tiếp mã nguồn HTML thực tế phục vụ khung xem trước (`iframe` sandbox an toàn với `X-Frame-Options: SAMEORIGIN`).
+- **Render Engine & Tự động điền thẻ SEO (`backend/services/template_service.py`):**
+  - Đổ dữ liệu JSON từ Gemini AI vào các template Jinja2 (`backend/templates/*.html`), tự động xử lý giá trị mặc định, fallback khi thiếu dữ liệu và lọc an toàn chống XSS.
+  - Tự động sinh và nhúng bộ thẻ Meta SEO & Open Graph (`<title>`, `description`, `og:title`, `og:description`, `og:image`, `og:url`) thông qua `backend/templates/partials/seo_meta.html`.
+- **Kiểm thử & Tài liệu QA (`docs/`):** Xây dựng bộ 40 test cases và nhật ký xác minh kiểm thử (`docs/test_cases_template_render.md`, `docs/test_cases_template_render.csv`, `docs/test_log_template_render.md`) đạt tỷ lệ Pass 100%.
+
+### 2. Hướng dẫn nạp dữ liệu mẫu & kiểm thử phân hệ
+
+#### Khởi tạo 3 mẫu Landing Page mặc định (Seed Data)
+Sau khi khởi động MySQL và kích hoạt môi trường ảo `venv`, chạy lệnh sau tại thư mục gốc dự án để nạp 3 mẫu giao diện vào bảng `templates`:
+```powershell
+python -m backend.scripts.seed_templates
+```
+
+#### Kiểm tra API & Xem trước giao diện
+1. Khởi chạy máy chủ FastAPI:
+   ```powershell
+   uvicorn backend.main:app --reload
+   ```
+2. Truy cập Swagger UI tại `http://127.0.0.1:8000/docs` hoặc kiểm tra trực tiếp các endpoint:
+   - Danh sách template: `GET http://127.0.0.1:8000/templates`
+   - Xem trước HTML mẫu số 1: `GET http://127.0.0.1:8000/templates/1/preview`
+
+#### Chạy kiểm thử tự động (Verification Tests)
+```powershell
+pytest backend/scripts/test_seo_meta.py
+```
+*(Chi tiết 40 kịch bản kiểm thử và nhật ký xác minh sau sửa lỗi xem tại [docs/test_log_template_render.md](docs/test_log_template_render.md)).*

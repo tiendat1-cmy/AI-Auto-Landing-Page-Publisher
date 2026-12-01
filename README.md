@@ -30,3 +30,13 @@ Hệ thống AI tự động tạo nội dung bán hàng chuẩn chuyển đổi
    # Windows PowerShell:
    .\venv\Scripts\Activate.ps1
    pip install -r backend/requirements.txt
+
+## 🚀 Tính năng Xuất bản & Đồng bộ GitHub Pages (Sprint 3)
+
+- **Phụ trách triển khai & kiểm thử:** Đinh Nguyễn Khánh Toàn (`B25DTCN210`)
+- **Các chức năng chính đã hoàn thiện:**
+  1. **Tự động xuất bản lên GitHub Pages (`POST /api/projects/{project_id}/deploy`):** Render mã nguồn HTML từ phiên bản mới nhất (`project_versions`) hoặc file template gốc (`templates`), tự động tạo repository, đẩy `index.html`, bật GitHub Pages và chờ build xong trước khi cập nhật trạng thái `Success`.
+  2. **Đồng bộ trạng thái Build thời gian thực (`GET /api/projects/{project_id}/deploy-status`):** Truy vấn API GitHub Pages để cập nhật trạng thái (`Building`, `Success`, `Failed`) và chỉ mở khóa đường dẫn `github_pages_url` khi `is_built = true`.
+  3. **Xử lý ngoại lệ GitHub API:** Tự động thử lại ngắn hạn khi gặp Rate Limit (`429`), tự động đổi tên khi trùng repository (`422`/`409`), và phân tách lỗi token GitHub (`503` kèm header `X-GitHub-Error: auth`) để hiển thị cảnh báo thân thiện.
+  4. **Giao diện quản lý trạng thái & Truy cập Website:** Hiển thị badge trạng thái, nút **Truy cập website** và nút **Copy link** trên `index.html`, `projects.html`, `deploy.html`.
+  5. **Tài liệu kiểm thử:** Lưu tại `docs/testing/T02C0C3_TestCase_TestLog_DinhNguyenKhanhToan.md`.
